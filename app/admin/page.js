@@ -1,0 +1,569 @@
+'use client';
+import { useState, useEffect } from 'react';
+import { useRouter } from 'next/navigation';
+
+const STATUS_LABELS = {
+    'PENDING': { label: 'Beklemede', color: '#FDCB6E', bg: 'rgba(253, 203, 110, 0.15)' },
+    'CONFIRMED': { label: 'Onaylandı', color: '#00B894', bg: 'rgba(0, 184, 148, 0.15)' },
+    'CANCELLED': { label: 'İptal Edildi', color: '#D63031', bg: 'rgba(214, 48, 49, 0.15)' },
+    'COMPLETED': { label: 'Tamamlandı', color: '#0984E3', bg: 'rgba(9, 132, 227, 0.15)' },
+    'NO_SHOW': { label: 'Gelmedi', color: '#636E72', bg: 'rgba(99, 110, 114, 0.15)' },
+    'WAITING': { label: 'Sırada', color: '#FDCB6E', bg: 'rgba(253, 203, 110, 0.15)' },
+    'IN_PROGRESS': { label: 'İşlemde', color: '#6C5CE7', bg: 'rgba(108, 92, 231, 0.15)' },
+};
+
+export default function AdminDashboard() {
+    const [user, setUser] = useState(null);
+    const [tenant, setTenant] = useState(null);
+    const [stats, setStats] = useState(null);
+    const [appointments, setAppointments] = useState([]);
+    const [allAppointments, setAllAppointments] = useState([]);
+    const [services, setServices] = useState([]);
+    const [resources, setResources] = useState([]);
+    const [queue, setQueue] = useState([]);
+    const [formFields, setFormFields] = useState([]);
+
+    const [activeSection, setActiveSection] = useState('dashboard');
+    const [loading, setLoading] = useState(true);
+    const [toast, setToast] = useState(null);
+
+    // Forms
+    const [serviceForm, setServiceForm] = useState({ name: '', description: '', durationMinutes: 30, price: 0, sortOrder: 1 });
+    const [editingService, setEditingService] = useState(null);
+    const [resourceForm, setResourceForm] = useState({ name: '', type: '', description: '', capacity: 1 });
+    const [fieldForm, setFieldForm] = useState({ fieldKey: '', label: '', type: 'TEXT', options: '', isRequired: false, sortOrder: 1 });
+
+    const [calendarMonth, setCalendarMonth] = useState(new Date());
+    const [selectedDate, setSelectedDate] = useState(null);
+
+    const router = useRouter();
+
+    function showToast(message, type = 'success') {
+        setToast({ message, type });
+        setTimeout(() => setToast(null), 3000);
+    }
+
+    useEffect(() => { checkAuth(); }, []);
+
+    async function checkAuth() {
+        try {
+            const res = await fetch('/api/auth/me');
+            if (!res.ok) { router.push('/login'); return; }
+            const data = await res.json();
+            if (data.user.role !== 'OWNER' && data.user.role !== 'SUPER_ADMIN') { router.push('/'); return; }
+            setUser(data.user);
+            if (data.user.activeTenantId) {
+                loadDashboard(data.user.activeTenantId);
+            }
+        } catch (e) { router.push('/login'); }
+    }
+
+    async function loadDashboard(tenantId) {
+        try {
+            // Tenant info
+            const tRes = await fetch('/api/tenants');
+            const tData = await tRes.json();
+            const t = tData.tenants?.find(x => x.id === tenantId);
+            setTenant(t);
+
+            // Stats
+            const sRes = await fetch(`/api/tenants/${tenantId}?action=stats`);
+            const sData = await sRes.json();
+            setStats(sData.stats);
+
+            // Services
+            const svRes = await fetch(`/api/tenants/${tenantId}?action=services`);
+            const svData = await svRes.json();
+            setServices(svData.services || []);
+
+            // Form Fields
+            const fRes = await fetch(`/api/form-fields?tenantId=${tenantId}`);
+            const fData = await fRes.json();
+            setFormFields(fData.fields || []);
+
+            // Resources (Halı Saha / İnternet Kafe)
+            if (t?.sectorType === 'RESOURCE') {
+                const rRes = await fetch(`/api/resources?tenantId=${tenantId}`);
+                const rData = await rRes.json();
+                setResources(rData.resources || []);
+            }
+
+            // Queue (Oto Sanayi / Oto Yıkama)
+            if (t?.sectorType === 'QUEUE') {
+                const qRes = await fetch(`/api/queue?tenantId=${tenantId}`);
+                const qData = await qRes.json();
+                setQueue(qData.queue || []);
+            }
+
+            // Today's appointments
+            loadCalendar(tenantId);
+
+            // Tüm randevular (bekleyenleri göstermek için)
+            const allRes = await fetch(`/api/appointments?tenantId=${tenantId}&action=all`);
+            const allData = await allRes.json();
+            setAllAppointments(allData.appointments || []);
+        } catch (e) { console.error(e); } finally { setLoading(false); }
+    }
+
+    async function loadCalendar(overrideTenantId) {
+        const tid = overrideTenantId || tenant?.id;
+        if (!tid) return;
+        const dateStr = selectedDate || new Date().toISOString().split('T')[0];
+        const res = await fetch(`/api/appointments?tenantId=${tid}&action=calendar&date=${dateStr}`);
+        const data = await res.json();
+        setAppointments(data.appointments || []);
+    }
+
+    async function updateAppointmentStatus(id, status) {
+        try {
+            const res = await fetch(`/api/appointments/${id}`, {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ status }),
+            });
+            if (res.ok) {
+                setAppointments(prev => prev.map(a => a.id === id ? { ...a, status } : a));
+                showToast(`Randevu durumu "${STATUS_LABELS[status]?.label}" olarak güncellendi.`);
+            }
+        } catch (e) { showToast('Hata oluştu.', 'error'); }
+    }
+
+    async function updateQueueStatus(id, status) {
+        try {
+            const res = await fetch('/api/queue', {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ id, status }),
+            });
+            if (res.ok) {
+                setQueue(prev => prev.map(q => q.id === id ? { ...q, status } : q));
+                showToast(`Kuyruk durumu "${STATUS_LABELS[status]?.label}" olarak güncellendi.`);
+            }
+        } catch (e) { showToast('Hata oluştu.', 'error'); }
+    }
+
+    async function saveService(e) {
+        e.preventDefault();
+        try {
+            if (editingService) {
+                const res = await fetch(`/api/tenants/${tenant.id}?action=service`, {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ serviceId: editingService, ...serviceForm }),
+                });
+                if (res.ok) {
+                    setServices(prev => prev.map(s => s.id === editingService ? { ...s, ...serviceForm } : s));
+                    showToast('Hizmet güncellendi.');
+                }
+            } else {
+                const res = await fetch(`/api/tenants/${tenant.id}?action=services`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(serviceForm),
+                });
+                if (res.ok) {
+                    const data = await res.json();
+                    setServices(prev => [...prev, data.service]);
+                    showToast('Yeni hizmet eklendi.');
+                }
+            }
+            setServiceForm({ name: '', description: '', durationMinutes: 30, price: 0, sortOrder: 1 });
+            setEditingService(null);
+        } catch (e) { showToast('Hata oluştu.', 'error'); }
+    }
+
+    async function saveResource(e) {
+        e.preventDefault();
+        try {
+            const res = await fetch('/api/resources', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ tenantId: tenant.id, ...resourceForm }),
+            });
+            if (res.ok) {
+                const data = await res.json();
+                setResources(prev => [...prev, data.resource]);
+                setResourceForm({ name: '', type: '', description: '', capacity: 1 });
+                showToast('Kaynak eklendi.');
+            }
+        } catch (e) { showToast('Hata oluştu.', 'error'); }
+    }
+
+    async function saveFormField(e) {
+        e.preventDefault();
+        try {
+            const payload = { ...fieldForm, tenantId: tenant.id, options: fieldForm.options ? fieldForm.options.split(',').map(o => o.trim()) : null };
+            const res = await fetch('/api/form-fields', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload),
+            });
+            if (res.ok) {
+                const data = await res.json();
+                setFormFields(prev => [...prev, data.field]);
+                setFieldForm({ fieldKey: '', label: '', type: 'TEXT', options: '', isRequired: false, sortOrder: 1 });
+                showToast('Form alanı eklendi.');
+            }
+        } catch (e) { showToast('Hata oluştu.', 'error'); }
+    }
+
+    async function deleteFormField(id) {
+        try {
+            const res = await fetch(`/api/form-fields?id=${id}`, { method: 'DELETE' });
+            if (res.ok) {
+                setFormFields(prev => prev.filter(f => f.id !== id));
+                showToast('Form alanı silindi.');
+            }
+        } catch (e) { showToast('Hata oluştu.', 'error'); }
+    }
+
+    function handleLogout() {
+        document.cookie = 'auth-token=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT';
+        router.push('/');
+    }
+
+    if (loading) return <div className="page-container"><div className="loading-spinner"><div className="spinner"></div></div></div>;
+
+    const isQueue = tenant?.sectorType === 'QUEUE';
+    const isResource = tenant?.sectorType === 'RESOURCE';
+    const activeQueue = queue.filter(q => q.status === 'WAITING' || q.status === 'IN_PROGRESS');
+    const completedQueue = queue.filter(q => q.status === 'COMPLETED');
+
+    // Menu items
+    const menuItems = [
+        { key: 'dashboard', label: 'Gösterge Paneli' },
+        ...(isQueue ? [{ key: 'queue', label: 'Kuyruk Yönetimi' }] : [{ key: 'appointments', label: 'Randevular' }]),
+        { key: 'services', label: 'Hizmetler' },
+        ...(isResource ? [{ key: 'resources', label: 'Kaynaklar' }] : []),
+        { key: 'form-fields', label: 'Form Alanları' },
+    ];
+
+    return (
+        <div className="admin-layout">
+            {/* Sidebar */}
+            <div className="admin-sidebar">
+                <div className="sidebar-brand">
+                    <div className="logo-icon">R</div>
+                    <span>RezervET</span>
+                </div>
+                <div className="sidebar-tenant">
+                    <strong>{tenant?.name || 'İşletme'}</strong>
+                    <small style={{ color: '#A29BFE' }}>{tenant?.category}</small>
+                </div>
+                <nav className="sidebar-nav">
+                    {menuItems.map(item => (
+                        <button key={item.key} className={`sidebar-link ${activeSection === item.key ? 'active' : ''}`} onClick={() => setActiveSection(item.key)}>
+                            {item.label}
+                        </button>
+                    ))}
+                </nav>
+                <div className="sidebar-footer">
+                    <a href="/" style={{ color: '#A29BFE' }}>← Ana Sayfa</a>
+                    <button onClick={handleLogout} style={{ color: '#D63031' }}>Çıkış</button>
+                </div>
+            </div>
+
+            {/* Main Content */}
+            <div className="admin-main">
+                {toast && <div className={`toast ${toast.type}`}>{toast.message}</div>}
+
+                {/* ===== DASHBOARD ===== */}
+                {activeSection === 'dashboard' && stats && (
+                    <div>
+                        <h2>Gösterge Paneli</h2>
+                        <div className="stats-grid">
+                            <div className="stat-card"><div className="stat-number">{stats.todayCount}</div><div className="stat-label">Bugün</div></div>
+                            <div className="stat-card"><div className="stat-number">{stats.weekCount}</div><div className="stat-label">Bu Hafta</div></div>
+                            <div className="stat-card"><div className="stat-number">{stats.monthCount}</div><div className="stat-label">Bu Ay</div></div>
+                            <div className="stat-card"><div className="stat-number">{stats.totalAppointments}</div><div className="stat-label">Toplam</div></div>
+                        </div>
+                        <div className="stats-grid" style={{ marginTop: '16px' }}>
+                            <div className="stat-card"><div className="stat-number" style={{ color: '#FDCB6E' }}>{stats.pendingCount}</div><div className="stat-label">Beklemede</div></div>
+                            <div className="stat-card"><div className="stat-number" style={{ color: '#00B894' }}>{stats.confirmedCount}</div><div className="stat-label">Onaylı</div></div>
+                            <div className="stat-card"><div className="stat-number" style={{ color: '#0984E3' }}>{stats.completedCount}</div><div className="stat-label">Tamamlanan</div></div>
+                            <div className="stat-card"><div className="stat-number" style={{ color: '#D63031' }}>{stats.cancelledCount}</div><div className="stat-label">İptal</div></div>
+                        </div>
+                        {isQueue && (
+                            <div className="stats-grid" style={{ marginTop: '16px' }}>
+                                <div className="stat-card"><div className="stat-number" style={{ color: '#FDCB6E' }}>{stats.queueWaiting}</div><div className="stat-label">Sırada Bekleyen</div></div>
+                                <div className="stat-card"><div className="stat-number" style={{ color: '#6C5CE7' }}>{stats.queueInProgress}</div><div className="stat-label">İşlemde</div></div>
+                            </div>
+                        )}
+                        <div className="stats-grid" style={{ marginTop: '16px' }}>
+                            <div className="stat-card"><div className="stat-number">{stats.serviceCount}</div><div className="stat-label">Hizmet</div></div>
+                            <div className="stat-card"><div className="stat-number">{stats.staffCount}</div><div className="stat-label">Personel</div></div>
+                            {stats.avgRating > 0 && <div className="stat-card"><div className="stat-number">⭐ {stats.avgRating}</div><div className="stat-label">{stats.ratingCount} Değerlendirme</div></div>}
+                            <div className="stat-card"><div className="stat-number">{stats.totalRevenue.toLocaleString('tr-TR')} ₺</div><div className="stat-label">Toplam Gelir</div></div>
+                        </div>
+                    </div>
+                )}
+
+                {/* ===== QUEUE MANAGEMENT (Oto Sanayi / Oto Yıkama) ===== */}
+                {activeSection === 'queue' && isQueue && (
+                    <div>
+                        <h2>Kuyruk Yönetimi</h2>
+                        <h3 style={{ marginTop: '24px' }}>Bekleyen Araçlar ({activeQueue.length})</h3>
+                        {activeQueue.length === 0 ? (
+                            <div className="empty-state"><div className="empty-icon">✅</div><h3>Kuyrukta araç yok</h3></div>
+                        ) : (
+                            <div className="queue-list">
+                                {activeQueue.map((q, i) => {
+                                    const st = STATUS_LABELS[q.status];
+                                    return (
+                                        <div key={q.id} className="queue-card">
+                                            <div className="queue-position">{q.position}</div>
+                                            <div className="queue-info">
+                                                <div className="queue-plate">{q.formData?.plate || 'Plaka belirtilmedi'}</div>
+                                                {q.formData?.brand_model && <div className="queue-detail">🚗 {q.formData.brand_model}</div>}
+                                                {q.formData?.fault_desc && <div className="queue-detail">📝 {q.formData.fault_desc}</div>}
+                                                <span className="status-badge" style={{ color: st.color, backgroundColor: st.bg, marginTop: '8px', display: 'inline-block' }}>{st.label}</span>
+                                            </div>
+                                            <div className="queue-actions">
+                                                {q.status === 'WAITING' && (
+                                                    <button className="btn btn-primary btn-sm" onClick={() => updateQueueStatus(q.id, 'IN_PROGRESS')}>İşleme Al</button>
+                                                )}
+                                                {q.status === 'IN_PROGRESS' && (
+                                                    <button className="btn btn-success btn-sm" onClick={() => updateQueueStatus(q.id, 'COMPLETED')}>Tamamlandı</button>
+                                                )}
+                                            </div>
+                                        </div>
+                                    );
+                                })}
+                            </div>
+                        )}
+
+                        {completedQueue.length > 0 && (
+                            <>
+                                <h3 style={{ marginTop: '32px' }}>Tamamlananlar ({completedQueue.length})</h3>
+                                <div className="queue-list">
+                                    {completedQueue.slice(0, 10).map(q => (
+                                        <div key={q.id} className="queue-card completed">
+                                            <div className="queue-info">
+                                                <div className="queue-plate">{q.formData?.plate || ''}</div>
+                                                {q.formData?.brand_model && <span className="queue-detail">{q.formData.brand_model}</span>}
+                                                <span className="status-badge" style={{ color: '#0984E3', backgroundColor: 'rgba(9,132,227,0.15)', display: 'inline-block', marginTop: '4px' }}>Tamamlandı</span>
+                                            </div>
+                                        </div>
+                                    ))}
+                                </div>
+                            </>
+                        )}
+                    </div>
+                )}
+
+                {/* ===== APPOINTMENTS (TIME_STAFF / RESOURCE) ===== */}
+                {activeSection === 'appointments' && !isQueue && (
+                    <div>
+                        <h2>Randevular</h2>
+
+                        {/* Bekleyen Randevular — Tarih filtresi olmadan */}
+                        {(() => {
+                            const pendingApts = allAppointments.filter(a => a.status === 'PENDING');
+                            if (pendingApts.length === 0) return null;
+                            return (
+                                <div style={{ marginBottom: '32px' }}>
+                                    <h3 style={{ color: '#FDCB6E', marginBottom: '12px' }}>Bekleyen Randevular ({pendingApts.length})</h3>
+                                    <div className="appointments-list">
+                                        {pendingApts.map(a => {
+                                            const st = STATUS_LABELS[a.status];
+                                            return (
+                                                <div key={a.id} className="appointment-card" style={{ borderLeft: '3px solid #FDCB6E' }}>
+                                                    <div className="apt-header">
+                                                        <h4>{a.serviceName} — {a.staffName}</h4>
+                                                        <span className="status-badge" style={{ color: st.color, backgroundColor: st.bg }}>{st.label}</span>
+                                                    </div>
+                                                    <div className="apt-details">
+                                                        <div className="apt-detail">{new Date(a.startTime).toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', year: 'numeric' })} — {new Date(a.startTime).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })} - {new Date(a.endTime).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })}</div>
+                                                        {a.notes && <div className="apt-detail">{a.notes}</div>}
+                                                    </div>
+                                                    <div className="apt-actions">
+                                                        <button className="btn btn-success btn-sm" onClick={() => { updateAppointmentStatus(a.id, 'CONFIRMED'); setAllAppointments(prev => prev.map(x => x.id === a.id ? { ...x, status: 'CONFIRMED' } : x)); }}>Onayla</button>
+                                                        <button className="btn btn-danger btn-sm" onClick={() => { updateAppointmentStatus(a.id, 'CANCELLED'); setAllAppointments(prev => prev.map(x => x.id === a.id ? { ...x, status: 'CANCELLED' } : x)); }}>Reddet</button>
+                                                    </div>
+                                                </div>
+                                            );
+                                        })}
+                                    </div>
+                                </div>
+                            );
+                        })()}
+
+                        {/* Tarih bazlı takvim görünümü */}
+                        <h3 style={{ marginBottom: '12px' }}>Takvim Görünümü</h3>
+                        <div className="form-group" style={{ maxWidth: '300px', marginBottom: '16px' }}>
+                            <input type="date" className="form-input"
+                                value={selectedDate || new Date().toISOString().split('T')[0]}
+                                onChange={e => { setSelectedDate(e.target.value); setTimeout(() => loadCalendar(), 100); }} />
+                        </div>
+                        <button className="btn btn-sm btn-secondary" style={{ marginBottom: '16px' }} onClick={loadCalendar}>Yenile</button>
+
+                        {appointments.length === 0 ? (
+                            <div className="empty-state"><div className="empty-icon">—</div><h3>Bu tarihte randevu yok</h3></div>
+                        ) : (
+                            <div className="appointments-list">
+                                {appointments.map(a => {
+                                    const st = STATUS_LABELS[a.status] || { label: a.status, color: '#636E72', bg: 'rgba(99,110,114,0.15)' };
+                                    return (
+                                        <div key={a.id} className="appointment-card">
+                                            <div className="apt-header">
+                                                <h4>{a.serviceName} — {a.staffName}</h4>
+                                                <span className="status-badge" style={{ color: st.color, backgroundColor: st.bg }}>{st.label}</span>
+                                            </div>
+                                            <div className="apt-details">
+                                                <div className="apt-detail">{new Date(a.startTime).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })} - {new Date(a.endTime).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })}</div>
+                                                {a.notes && <div className="apt-detail">{a.notes}</div>}
+                                            </div>
+                                            <div className="apt-actions">
+                                                {a.status === 'PENDING' && (
+                                                    <>
+                                                        <button className="btn btn-success btn-sm" onClick={() => updateAppointmentStatus(a.id, 'CONFIRMED')}>Onayla</button>
+                                                        <button className="btn btn-danger btn-sm" onClick={() => updateAppointmentStatus(a.id, 'CANCELLED')}>Reddet</button>
+                                                    </>
+                                                )}
+                                                {a.status === 'CONFIRMED' && (
+                                                    <button className="btn btn-primary btn-sm" onClick={() => updateAppointmentStatus(a.id, 'COMPLETED')}>Tamamlandı</button>
+                                                )}
+                                            </div>
+                                        </div>
+                                    );
+                                })}
+                            </div>
+                        )}
+                    </div>
+                )}
+
+                {/* ===== SERVICES ===== */}
+                {activeSection === 'services' && (
+                    <div>
+                        <h2>Hizmetler</h2>
+                        <form onSubmit={saveService} className="admin-form">
+                            <div className="form-row">
+                                <div className="form-group">
+                                    <label>Hizmet Adı</label>
+                                    <input type="text" className="form-input" placeholder="Örn: Saç Kesimi" value={serviceForm.name} onChange={e => setServiceForm(p => ({ ...p, name: e.target.value }))} required />
+                                </div>
+                                <div className="form-group">
+                                    <label>Süre (dk)</label>
+                                    <input type="number" className="form-input" value={serviceForm.durationMinutes} onChange={e => setServiceForm(p => ({ ...p, durationMinutes: parseInt(e.target.value) || 0 }))} />
+                                </div>
+                                <div className="form-group">
+                                    <label>Fiyat (₺)</label>
+                                    <input type="number" className="form-input" value={serviceForm.price} onChange={e => setServiceForm(p => ({ ...p, price: parseInt(e.target.value) || 0 }))} />
+                                </div>
+                            </div>
+                            <div className="form-group">
+                                <label>Açıklama</label>
+                                <input type="text" className="form-input" placeholder="Hizmet açıklaması" value={serviceForm.description} onChange={e => setServiceForm(p => ({ ...p, description: e.target.value }))} />
+                            </div>
+                            <button type="submit" className="btn btn-primary">{editingService ? 'Güncelle' : 'Ekle'}</button>
+                        </form>
+
+                        <div className="services-list" style={{ marginTop: '24px' }}>
+                            {services.map(svc => (
+                                <div key={svc.id} className="service-item">
+                                    <div>
+                                        <h4>{svc.name}</h4>
+                                        <p>{svc.description}</p>
+                                        {svc.durationMinutes > 0 && <span className="duration">⏱ {svc.durationMinutes} dk</span>}
+                                    </div>
+                                    <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                                        {svc.price > 0 && <span className="service-price">{svc.price} ₺</span>}
+                                        <button className="btn btn-sm btn-secondary" onClick={() => { setServiceForm(svc); setEditingService(svc.id); }}>✏️</button>
+                                    </div>
+                                </div>
+                            ))}
+                        </div>
+                    </div>
+                )}
+
+                {/* ===== RESOURCES (Halı Saha / İnternet Kafe) ===== */}
+                {activeSection === 'resources' && isResource && (
+                    <div>
+                        <h2>📦 {tenant.category === 'hali-saha' ? 'Saha Yönetimi' : 'Bilgisayar Yönetimi'}</h2>
+                        <form onSubmit={saveResource} className="admin-form">
+                            <div className="form-row">
+                                <div className="form-group">
+                                    <label>Ad</label>
+                                    <input type="text" className="form-input" placeholder={tenant.category === 'hali-saha' ? 'Saha 1' : 'PC 1'} value={resourceForm.name} onChange={e => setResourceForm(p => ({ ...p, name: e.target.value }))} required />
+                                </div>
+                                <div className="form-group">
+                                    <label>Tür</label>
+                                    <input type="text" className="form-input" placeholder={tenant.category === 'hali-saha' ? 'saha' : 'bilgisayar'} value={resourceForm.type} onChange={e => setResourceForm(p => ({ ...p, type: e.target.value }))} />
+                                </div>
+                                <div className="form-group">
+                                    <label>Kapasite</label>
+                                    <input type="number" className="form-input" value={resourceForm.capacity} onChange={e => setResourceForm(p => ({ ...p, capacity: parseInt(e.target.value) || 1 }))} />
+                                </div>
+                            </div>
+                            <div className="form-group">
+                                <label>Açıklama / Özellikler</label>
+                                <input type="text" className="form-input" placeholder="Donanım, konum vb." value={resourceForm.description} onChange={e => setResourceForm(p => ({ ...p, description: e.target.value }))} />
+                            </div>
+                            <button type="submit" className="btn btn-primary">Ekle</button>
+                        </form>
+
+                        <div className="resources-grid" style={{ marginTop: '24px' }}>
+                            {resources.map(r => (
+                                <div key={r.id} className="resource-card">
+                                    <h4>{r.name}</h4>
+                                    <p>{r.description}</p>
+                                    {r.capacity > 1 && <span className="capacity-tag">Kapasite: {r.capacity}</span>}
+                                </div>
+                            ))}
+                        </div>
+                    </div>
+                )}
+
+                {/* ===== FORM FIELDS ===== */}
+                {activeSection === 'form-fields' && (
+                    <div>
+                        <h2>Özel Form Alanları</h2>
+                        <form onSubmit={saveFormField} className="admin-form">
+                            <div className="form-row">
+                                <div className="form-group">
+                                    <label>Alan Anahtarı</label>
+                                    <input type="text" className="form-input" placeholder="ornek_alan" value={fieldForm.fieldKey} onChange={e => setFieldForm(p => ({ ...p, fieldKey: e.target.value }))} required />
+                                </div>
+                                <div className="form-group">
+                                    <label>Etiket</label>
+                                    <input type="text" className="form-input" placeholder="Örnek Alan" value={fieldForm.label} onChange={e => setFieldForm(p => ({ ...p, label: e.target.value }))} required />
+                                </div>
+                                <div className="form-group">
+                                    <label>Tür</label>
+                                    <select className="form-input" value={fieldForm.type} onChange={e => setFieldForm(p => ({ ...p, type: e.target.value }))}>
+                                        <option value="TEXT">Metin</option>
+                                        <option value="TEXTAREA">Uzun Metin</option>
+                                        <option value="SELECT">Seçenek</option>
+                                    </select>
+                                </div>
+                            </div>
+                            {fieldForm.type === 'SELECT' && (
+                                <div className="form-group">
+                                    <label>Seçenekler (virgülle ayırın)</label>
+                                    <input type="text" className="form-input" placeholder="Seçenek 1, Seçenek 2, ..." value={fieldForm.options} onChange={e => setFieldForm(p => ({ ...p, options: e.target.value }))} />
+                                </div>
+                            )}
+                            <label style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '12px' }}>
+                                <input type="checkbox" checked={fieldForm.isRequired} onChange={e => setFieldForm(p => ({ ...p, isRequired: e.target.checked }))} /> Zorunlu Alan
+                            </label>
+                            <button type="submit" className="btn btn-primary">Ekle</button>
+                        </form>
+
+                        <div className="form-fields-list" style={{ marginTop: '24px' }}>
+                            {formFields.map(f => (
+                                <div key={f.id} className="field-item">
+                                    <div>
+                                        <strong>{f.label}</strong>
+                                        <small> ({f.fieldKey}) — {f.type}</small>
+                                        {f.isRequired && <span className="required-badge">Zorunlu</span>}
+                                    </div>
+                                    <button className="btn btn-danger btn-sm" onClick={() => deleteFormField(f.id)}>Sil</button>
+                                </div>
+                            ))}
+                        </div>
+                    </div>
+                )}
+            </div>
+        </div>
+    );
+}
