@@ -4,13 +4,14 @@ import { NextResponse } from 'next/server';
 export async function POST(request) {
     try {
         const body = await request.json();
-        const { email, password } = body;
+        const { identifier, email, password } = body;
+        const query = identifier || email || '';
 
-        if (!email || !password) {
-            return NextResponse.json({ error: 'E-posta ve şifre gereklidir.' }, { status: 400 });
+        if (!query || !password) {
+            return NextResponse.json({ error: 'E-posta/telefon ve şifre gereklidir.' }, { status: 400 });
         }
 
-        const result = await loginUser({ email, password });
+        const result = await loginUser({ identifier: query, password });
 
         if (result.error) {
             return NextResponse.json({ error: result.error }, { status: 401 });
