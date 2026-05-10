@@ -88,8 +88,8 @@ export default function HomePage() {
                   🔔 <span className="notif-count">{notifCount}</span>
                 </a>
               )}
-              {(user.role === 'OWNER' || user.role === 'SUPER_ADMIN') && (
-                <a href="/admin" className="btn-nav-primary">Yönetim Paneli</a>
+              {user.role === 'OWNER' && (
+                <a href="/isletme" className="btn-nav-primary">İşletme Paneli</a>
               )}
               {user.role === 'CUSTOMER' && (
                 <a href="/dashboard">Randevularım</a>

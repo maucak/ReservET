@@ -24,8 +24,8 @@ export default function LoginPage() {
             const data = await res.json();
             if (!res.ok) { setError(data.error || 'Giriş başarısız.'); return; }
 
-            if (data.user.role === 'OWNER' || data.user.role === 'SUPER_ADMIN') {
-                router.push('/admin');
+            if (data.user.role === 'OWNER') {
+                router.push('/isletme');
             } else {
                 router.push('/dashboard');
             }
@@ -106,6 +106,11 @@ export default function LoginPage() {
 
                 <div className="auth-link">
                     Hesabınız yok mu? <a href="/register">Kayıt Olun</a>
+                </div>
+                <div style={{ marginTop: '20px', paddingTop: '16px', borderTop: '1px solid rgba(255,255,255,0.08)', textAlign: 'center' }}>
+                    <a href="/admin" style={{ color: '#B2BEC3', fontSize: '13px' }}>
+                        🔐 Admin Girişi
+                    </a>
                 </div>
             </div>
         </div>
