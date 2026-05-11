@@ -1,0 +1,326 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  CUSTOMER
+  OWNER
+  SUPER_ADMIN
+}
+
+enum ApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum SectorType {
+  TIME_STAFF
+  RESOURCE
+  QUEUE
+}
+
+enum ReservationStatus {
+  PENDING
+  CONFIRMED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+  NO_SHOW
+}
+
+enum QueueStatus {
+  WAITING
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+model User {
+  id           String   @id @default(uuid())
+  name         String
+  email        String   @unique
+  phone        String?
+  passwordHash String   @map("password_hash")
+  role         Role     @default(CUSTOMER)
+  isActive     Boolean  @default(true) @map("is_active")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  ownedTenants   Tenant[]
+  appointments   Appointment[]
+  queueEntries   QueueEntry[]
+  notifications  Notification[]
+  ratings        Rating[]
+  refreshTokens  RefreshToken[]
+  tenantMembers  TenantMember[]
+
+  @@map("users")
+}
+
+model RefreshToken {
+  id        String   @id @default(uuid())
+  userId    String   @map("user_id")
+  token     String   @unique
+  expiresAt DateTime @map("expires_at")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([token])
+  @@index([userId])
+  @@map("refresh_tokens")
+}
+
+model PasswordReset {
+  id        String   @id @default(uuid())
+  userId    String   @map("user_id")
+  token     String   @unique
+  expiresAt DateTime @map("expires_at")
+  used      Boolean  @default(false)
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([token])
+  @@map("password_resets")
+}
+
+model Sector {
+  id         String     @id @default(uuid())
+  name       String
+  slug       String     @unique
+  icon       String
+  sectorType SectorType @map("sector_type")
+  color      String?
+  gradient   String?
+  isActive   Boolean    @default(true) @map("is_active")
+  createdAt  DateTime   @default(now()) @map("created_at")
+
+  tenants    Tenant[]
+
+  @@map("sectors")
+}
+
+model Tenant {
+  id             String         @id @default(uuid())
+  ownerId        String         @map("owner_id")
+  sectorId       String?        @map("sector_id")
+  name           String
+  slug           String         @unique
+  description    String?
+  phone          String?
+  address        String?
+  city           String?
+  district       String?
+  taxNumber      String?        @map("tax_number")
+  category       String
+  sectorType     SectorType     @map("sector_type")
+  approvalStatus ApprovalStatus @default(PENDING) @map("approval_status")
+  isActive       Boolean        @default(true) @map("is_active")
+  settings       Json           @default("{}") @db.JsonB
+  createdAt      DateTime       @default(now()) @map("created_at")
+  updatedAt      DateTime       @updatedAt @map("updated_at")
+
+  owner          User           @relation(fields: [ownerId], references: [id])
+  sector         Sector?        @relation(fields: [sectorId], references: [id])
+  theme          TenantTheme?
+  services       Service[]
+  members        TenantMember[]
+  workingHours   WorkingHour[]
+  appointments   Appointment[]
+  queueEntries   QueueEntry[]
+  resources      Resource[]
+  formFields     FormField[]
+  ratings        Rating[]
+  notifications  Notification[]
+
+  @@index([category])
+  @@index([approvalStatus])
+  @@index([city])
+  @@map("tenants")
+}
+
+model TenantMember {
+  id       String @id @default(uuid())
+  tenantId String @map("tenant_id")
+  userId   String @map("user_id")
+  role     String @default("STAFF")
+
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user     User   @relation(fields: [userId], references: [id])
+
+  @@unique([tenantId, userId])
+  @@map("tenant_members")
+}
+
+model TenantTheme {
+  id             String  @id @default(uuid())
+  tenantId       String  @unique @map("tenant_id")
+  logoUrl        String? @map("logo_url")
+  primaryColor   String  @default("#6C5CE7") @map("primary_color")
+  secondaryColor String  @default("#A29BFE") @map("secondary_color")
+  accentColor    String  @default("#FD79A8") @map("accent_color")
+  fontFamily     String  @default("Inter") @map("font_family")
+
+  tenant         Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@map("tenant_themes")
+}
+
+model Service {
+  id              String      @id @default(uuid())
+  tenantId        String      @map("tenant_id")
+  name            String
+  description     String?
+  durationMinutes Int         @default(30) @map("duration_minutes")
+  price           Decimal     @default(0) @db.Decimal(10, 2)
+  sortOrder       Int         @default(0) @map("sort_order")
+  isActive        Boolean     @default(true) @map("is_active")
+  createdAt       DateTime    @default(now()) @map("created_at")
+
+  tenant          Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  appointments    Appointment[]
+  queueEntries    QueueEntry[]
+
+  @@index([tenantId])
+  @@map("services")
+}
+
+model WorkingHour {
+  id        String  @id @default(uuid())
+  tenantId  String  @map("tenant_id")
+  staffId   String? @map("staff_id")
+  dayOfWeek Int     @map("day_of_week")
+  openTime  String  @map("open_time")
+  closeTime String  @map("close_time")
+  isClosed  Boolean @default(false) @map("is_closed")
+
+  tenant    Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, staffId, dayOfWeek])
+  @@index([tenantId])
+  @@map("working_hours")
+}
+
+model Resource {
+  id           String      @id @default(uuid())
+  tenantId     String      @map("tenant_id")
+  name         String
+  type         String?
+  description  String?
+  capacity     Int         @default(1)
+  isActive     Boolean     @default(true) @map("is_active")
+  createdAt    DateTime    @default(now()) @map("created_at")
+
+  tenant       Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  appointments Appointment[]
+
+  @@index([tenantId])
+  @@map("resources")
+}
+
+model FormField {
+  id        String   @id @default(uuid())
+  tenantId  String   @map("tenant_id")
+  fieldKey  String   @map("field_key")
+  label     String
+  type      String   @default("TEXT")
+  options   Json?
+  isRequired Boolean @default(false) @map("is_required")
+  sortOrder Int      @default(0) @map("sort_order")
+
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, fieldKey])
+  @@map("form_fields")
+}
+
+model Appointment {
+  id         String            @id @default(uuid())
+  tenantId   String            @map("tenant_id")
+  customerId String            @map("customer_id")
+  staffId    String?           @map("staff_id")
+  resourceId String?           @map("resource_id")
+  serviceId  String?           @map("service_id")
+  startTime  DateTime?         @map("start_time")
+  endTime    DateTime?         @map("end_time")
+  status     ReservationStatus @default(PENDING)
+  notes      String?
+  formData   Json              @default("{}") @map("form_data") @db.JsonB
+  createdAt  DateTime          @default(now()) @map("created_at")
+  updatedAt  DateTime          @updatedAt @map("updated_at")
+
+  tenant     Tenant            @relation(fields: [tenantId], references: [id])
+  customer   User              @relation(fields: [customerId], references: [id])
+  service    Service?          @relation(fields: [serviceId], references: [id])
+  resource   Resource?         @relation(fields: [resourceId], references: [id])
+  ratings    Rating[]
+
+  @@index([tenantId])
+  @@index([customerId])
+  @@index([staffId])
+  @@index([startTime])
+  @@index([status])
+  @@map("appointments")
+}
+
+model QueueEntry {
+  id               String      @id @default(uuid())
+  tenantId         String      @map("tenant_id")
+  customerId       String      @map("customer_id")
+  serviceId        String?     @map("service_id")
+  position         Int
+  status           QueueStatus @default(WAITING)
+  estimatedMinutes Int?        @map("estimated_minutes")
+  formData         Json        @default("{}") @map("form_data") @db.JsonB
+  createdAt        DateTime    @default(now()) @map("created_at")
+  updatedAt        DateTime    @updatedAt @map("updated_at")
+
+  tenant           Tenant      @relation(fields: [tenantId], references: [id])
+  customer         User        @relation(fields: [customerId], references: [id])
+  service          Service?    @relation(fields: [serviceId], references: [id])
+
+  @@index([tenantId])
+  @@index([customerId])
+  @@index([status])
+  @@map("queue_entries")
+}
+
+model Rating {
+  id            String       @id @default(uuid())
+  tenantId      String       @map("tenant_id")
+  customerId    String       @map("customer_id")
+  appointmentId String?      @map("appointment_id")
+  score         Int
+  comment       String?
+  createdAt     DateTime     @default(now()) @map("created_at")
+
+  tenant        Tenant       @relation(fields: [tenantId], references: [id])
+  customer      User         @relation(fields: [customerId], references: [id])
+  appointment   Appointment? @relation(fields: [appointmentId], references: [id])
+
+  @@index([tenantId])
+  @@map("ratings")
+}
+
+model Notification {
+  id        String   @id @default(uuid())
+  userId    String   @map("user_id")
+  tenantId  String?  @map("tenant_id")
+  type      String
+  title     String
+  message   String
+  isRead    Boolean  @default(false) @map("is_read")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tenant    Tenant?  @relation(fields: [tenantId], references: [id])
+
+  @@index([userId])
+  @@index([isRead])
+  @@map("notifications")
+}

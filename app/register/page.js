@@ -15,7 +15,7 @@ export default function RegisterPage() {
     const [role, setRole] = useState('CUSTOMER');
     const [formData, setFormData] = useState({
         name: '', email: '', phone: '', password: '', confirmPassword: '',
-        businessName: '', category: '', address: '', taxNumber: '',
+        businessName: '', category: '', address: '', city: '', district: '', taxNumber: '',
     });
     const [error, setError] = useState('');
     const [loading, setLoading] = useState(false);
@@ -56,6 +56,8 @@ export default function RegisterPage() {
                     category: formData.category,
                     sectorType: sector?.sectorType || 'TIME_STAFF',
                     address: formData.address,
+                    city: formData.city,
+                    district: formData.district,
                     taxNumber: formData.taxNumber,
                 };
             }
@@ -161,9 +163,19 @@ export default function RegisterPage() {
                                     ))}
                                 </select>
                             </div>
+                            <div className="form-row">
+                                <div className="form-group">
+                                    <label>Şehir <span style={{ color: '#D63031' }}>*</span></label>
+                                    <input type="text" name="city" className="form-input" placeholder="İstanbul" value={formData.city} onChange={handleChange} required />
+                                </div>
+                                <div className="form-group">
+                                    <label>İlçe</label>
+                                    <input type="text" name="district" className="form-input" placeholder="Kadıköy" value={formData.district} onChange={handleChange} />
+                                </div>
+                            </div>
                             <div className="form-group">
-                                <label>İşletme Adresi</label>
-                                <input type="text" name="address" className="form-input" placeholder="Adres" value={formData.address} onChange={handleChange} />
+                                <label>Adres</label>
+                                <input type="text" name="address" className="form-input" placeholder="Cadde, sokak, bina no..." value={formData.address} onChange={handleChange} />
                             </div>
                             <div className="form-group">
                                 <label>Vergi Numarası <span style={{ color: '#D63031' }}>*</span></label>

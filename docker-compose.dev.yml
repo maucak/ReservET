@@ -1,0 +1,26 @@
+version: '3.9'
+
+# Sadece geliştirme ortamında PostgreSQL çalıştırmak için
+# Kullanım: docker-compose -f docker-compose.dev.yml up -d
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: rezervet_postgres_dev
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: rezervet
+      POSTGRES_PASSWORD: rezervet123
+      POSTGRES_DB: rezervet_db
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_dev_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U rezervet"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+volumes:
+  postgres_dev_data:
+    driver: local

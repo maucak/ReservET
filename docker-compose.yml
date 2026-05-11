@@ -1,0 +1,51 @@
+version: '3.9'
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: rezervet_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-rezervet}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-rezervet123}
+      POSTGRES_DB: ${POSTGRES_DB:-rezervet_db}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-rezervet}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: rezervet_app
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "3000:3000"
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-rezervet}:${POSTGRES_PASSWORD:-rezervet123}@postgres:5432/${POSTGRES_DB:-rezervet_db}
+      JWT_SECRET: ${JWT_SECRET:-rezervet-secret-key-change-in-production}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:-rezervet-refresh-secret-change-in-production}
+      ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-admin123}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      SMTP_FROM: ${SMTP_FROM:-RezervET <noreply@rezervet.com>}
+      APP_URL: ${APP_URL:-http://localhost:3000}
+      NODE_ENV: production
+    volumes:
+      - ./prisma:/app/prisma:ro
+
+volumes:
+  postgres_data:
+    driver: local

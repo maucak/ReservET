@@ -65,7 +65,10 @@ export default function LoginPage() {
                         />
                     </div>
                     <div className="form-group">
-                        <label>Şifre</label>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
+                            <label style={{ margin: 0 }}>Şifre</label>
+                            <a href="/auth/forgot-password" style={{ fontSize: '12px', color: '#A29BFE' }}>Şifremi unuttum</a>
+                        </div>
                         <input
                             id="login-password"
                             type="password"
