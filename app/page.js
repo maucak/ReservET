@@ -24,6 +24,8 @@ const CATEGORY_INFO = {
 export default function HomePage() {
   const [tenants, setTenants] = useState([]);
   const [selectedCategory, setSelectedCategory] = useState('all');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [selectedCity, setSelectedCity] = useState('');
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
   const [notifCount, setNotifCount] = useState(0);
@@ -59,9 +61,22 @@ export default function HomePage() {
     }
   }
 
-  const filteredTenants = selectedCategory === 'all'
-    ? tenants
-    : tenants.filter(t => t.category === selectedCategory);
+  const cities = [...new Set(tenants.map(t => t.city).filter(Boolean))].sort();
+
+  const filteredTenants = tenants.filter(t => {
+    if (selectedCategory !== 'all' && t.category !== selectedCategory) return false;
+    if (selectedCity && t.city !== selectedCity) return false;
+    if (searchQuery) {
+      const q = searchQuery.toLowerCase();
+      return (
+        t.name?.toLowerCase().includes(q) ||
+        t.city?.toLowerCase().includes(q) ||
+        t.district?.toLowerCase().includes(q) ||
+        t.address?.toLowerCase().includes(q)
+      );
+    }
+    return true;
+  });
 
   function handleLogout() {
     document.cookie = 'auth-token=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT';
@@ -117,6 +132,40 @@ export default function HomePage() {
       </div>
 
       <div className="container">
+        {/* Search & Filter Bar */}
+        <div style={{ display: 'flex', gap: '10px', marginBottom: '16px', flexWrap: 'wrap' }}>
+          <input
+            type="text"
+            className="form-input"
+            placeholder="🔍 İşletme adı, şehir veya ilçe ara..."
+            value={searchQuery}
+            onChange={e => setSearchQuery(e.target.value)}
+            style={{ flex: '1', minWidth: '200px', maxWidth: '400px' }}
+          />
+          {cities.length > 0 && (
+            <select
+              className="form-input"
+              value={selectedCity}
+              onChange={e => setSelectedCity(e.target.value)}
+              style={{ minWidth: '160px', maxWidth: '200px' }}
+            >
+              <option value="">📍 Tüm Şehirler</option>
+              {cities.map(city => (
+                <option key={city} value={city}>{city}</option>
+              ))}
+            </select>
+          )}
+          {(searchQuery || selectedCity) && (
+            <button
+              className="btn btn-secondary btn-sm"
+              onClick={() => { setSearchQuery(''); setSelectedCity(''); }}
+              style={{ whiteSpace: 'nowrap' }}
+            >
+              Temizle ✕
+            </button>
+          )}
+        </div>
+
         {/* Category Pills */}
         <div className="category-pills">
           {CATEGORIES.map(cat => (
@@ -165,7 +214,9 @@ export default function HomePage() {
                         {'⭐'.repeat(Math.round(tenant.rating.average))} <span>{tenant.rating.average}/5</span> <small>({tenant.rating.count})</small>
                       </div>
                     )}
-                    <div className="address">📍 {tenant.address}</div>
+                    <div className="address">
+                      📍 {[tenant.district, tenant.city].filter(Boolean).join(', ') || tenant.address}
+                    </div>
                     <div className="business-card-footer">
                       <span className="service-count">{tenant.serviceCount} hizmet</span>
                       <button

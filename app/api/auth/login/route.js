@@ -1,7 +1,16 @@
 import { loginUser } from '@/lib/auth';
+import { authRateLimit } from '@/lib/rate-limit';
 import { NextResponse } from 'next/server';
 
 export async function POST(request) {
+    const rl = authRateLimit(request);
+    if (!rl.success) {
+        return NextResponse.json({ error: 'Çok fazla giriş denemesi. Lütfen 15 dakika sonra tekrar deneyin.' }, {
+            status: 429,
+            headers: { 'Retry-After': Math.ceil((rl.resetAt - Date.now()) / 1000).toString() },
+        });
+    }
+
     try {
         const body = await request.json();
         const { identifier, email, password } = body;
@@ -24,14 +33,24 @@ export async function POST(request) {
 
         response.cookies.set('auth-token', result.token, {
             httpOnly: true,
-            secure: false,
+            secure: process.env.NODE_ENV === 'production',
             sameSite: 'lax',
             maxAge: 60 * 60 * 24 * 7,
             path: '/',
         });
 
+        if (result.refreshToken) {
+            response.cookies.set('refresh-token', result.refreshToken, {
+                httpOnly: true,
+                secure: process.env.NODE_ENV === 'production',
+                sameSite: 'lax',
+                maxAge: 60 * 60 * 24 * 30,
+                path: '/',
+            });
+        }
+
         return response;
-    } catch (error) {
+    } catch {
         return NextResponse.json({ error: 'Sunucu hatası.' }, { status: 500 });
     }
 }
